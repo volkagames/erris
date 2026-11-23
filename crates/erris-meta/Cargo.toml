@@ -10,12 +10,12 @@ readme = "README.md"
 keywords = ["error", "diagnostics", "report", "trace"]
 categories = ["rust-patterns", "development-tools::debugging"]
 
+[package.metadata.publish-plz]
+ignore = ["**"] # feeeze verison
+
 [features]
 default = []
 spantrace = ["dep:tracing-error"]
 
 [dependencies]
 tracing-error = { version = "0.2", optional = true }
-
-[package.metadata.publish-plz]
-ignore = ["**"] # feeeze verison
