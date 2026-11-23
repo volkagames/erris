@@ -145,3 +145,15 @@ fn debug_snapshot_of_deeply_nested_error() {
         );
     }
 }
+
+#[test]
+fn debug_indents_a_multi_line_cause_under_its_number() {
+    let err = report!("\nfirst\n\nthird").with_message("outer");
+    let debug = format!("{err:?}");
+    // the number goes on the first non-empty line, later lines line up after it,
+    // empty lines stay empty
+    assert!(
+        debug.starts_with("outer\n\nCaused by:\n\n   0: first\n\n      third\n\nLocation:\n   0: "),
+        "{debug}"
+    );
+}

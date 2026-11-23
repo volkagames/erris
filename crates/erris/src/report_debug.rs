@@ -57,7 +57,7 @@ pub fn debug_error_chain(error: &ReportError, f: &mut std::fmt::Formatter) -> st
         write!(f, "\n\nCaused by:")?;
         for (n, cause) in causes.iter().enumerate() {
             writeln!(f)?;
-            write!(indenter::indented(f).ind(n), "{cause}")?;
+            write_numbered(f, n, &cause.to_string())?;
         }
     }
 
@@ -65,7 +65,7 @@ pub fn debug_error_chain(error: &ReportError, f: &mut std::fmt::Formatter) -> st
     let chain = collect_locations_without_consecutive_duplicates(error);
     for (n, location) in chain.iter().enumerate() {
         writeln!(f)?;
-        write!(indenter::indented(f).ind(n), "{location}")?;
+        write_numbered(f, n, &location.to_string())?;
     }
 
     #[cfg(feature = "spantrace")]
@@ -138,4 +138,26 @@ fn is_same_location(
     rhs: &'static std::panic::Location<'static>,
 ) -> bool {
     lhs.file() == rhs.file() && lhs.line() == rhs.line()
+}
+
+/// Writes `text` with `n` right-aligned before its first non-empty line and the
+/// following lines indented to match. Empty lines get no indentation.
+fn write_numbered(f: &mut std::fmt::Formatter, n: usize, text: &str) -> std::fmt::Result {
+    let mut numbered = false;
+    for (i, line) in text.split('\n').enumerate() {
+        if i > 0 {
+            f.write_char('\n')?;
+        }
+        if line.is_empty() {
+            continue;
+        }
+        if numbered {
+            f.write_str("      ")?;
+        } else {
+            write!(f, "{n: >4}: ")?;
+            numbered = true;
+        }
+        f.write_str(line)?;
+    }
+    Ok(())
 }

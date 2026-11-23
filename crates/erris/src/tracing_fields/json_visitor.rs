@@ -1,5 +1,5 @@
 use std::fmt;
-use tracing_core::Field;
+use tracing::field::Field;
 use tracing_subscriber::field::Visit;
 
 /// A map of fields to values for a given span
