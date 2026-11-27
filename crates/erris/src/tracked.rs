@@ -35,11 +35,15 @@
 //! passes on:
 //!
 //! - a `Report` stays a `Report`: it goes only into a function returning a `Report`, so a closure
-//!   or an async block gets its error type from such a `?` with no annotation, and a report never
-//!   becomes a typed error behind the code's back — that code is named where the failure happens;
+//!   or an async block gets its error type from such a `?` with no annotation, and a `?` on an
+//!   `erris::Result<T>` never makes a typed error of the report — that code is named where the
+//!   failure happens;
 //! - an error of its own that is a `std::error::Error` converts through `From`, as on a std
 //!   `Result`: unchanged into its own type, into another tracked type where a `From` impl says so,
 //!   into a `Report` like any std error. A tracked error that is not a std error has no `?`.
+//!
+//! A `?` on a std `Result` converts through `From` as std's `?` does, a std
+//! `Result<_, Report>` included: there a `From<Report>` impl still applies.
 //!
 //! A function whose signature a foreign trait dictates keeps returning std
 //! `Result`; `?` converts in both directions and tracks in both.
@@ -664,8 +668,10 @@ where
 /// one: the report passes on unchanged, and the hop is recorded at the `?`.
 ///
 /// A `Report` goes only into a `Report`; this is what keeps it apart from the
-/// conversion between typed errors below, which takes std errors only, and a
-/// `Report` is not one. It buys two things:
+/// conversion between typed errors below, which takes std errors only. The two
+/// can never overlap: a `Report` cannot be a std error, since its blanket
+/// `From<T: std::error::Error>` would collide with the reflexive `From`. It
+/// buys two things:
 ///
 /// - a closure or an async block whose error comes from a report's `?` is a `Report` one, with a
 ///   plain `Ok(..)` at its end and no annotation:
@@ -694,9 +700,11 @@ where
 ///   };
 ///   ```
 ///
-/// - a report never turns into a typed error through `?`, even one with a `From<Report>` impl: such
-///   a `From` could only guess the code of an error it knows nothing about. The code is named where
-///   the failure happens, by a constructor on the failing step:
+/// - a `?` on an `erris::Result<T>` never turns the report into a typed error, even one with a
+///   `From<Report>` impl: such a `From` could only guess the code of an error it knows nothing
+///   about. (A `?` on a std `Result<_, Report>` — from `into_std()`, `map_err`, a std API — still
+///   goes through that `From`, as std's `?` does.) The code is named where the failure happens, by
+///   a constructor on the failing step:
 ///
 ///   ```
 ///   use erris::prelude::*;

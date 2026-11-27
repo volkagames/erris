@@ -314,14 +314,14 @@ mod groups {
         }
     }
 
-    /// As treat's: a `?` on the line the error was raised on, or already
-    /// tracked on, adds no second frame.
     impl<C> std::fmt::Display for ApiError<C> {
         fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
             f.write_str(self.message)
         }
     }
 
+    /// As treat's: a `?` on the line the error was raised on, or already
+    /// tracked on, adds no second frame.
     impl<C> TrackedError for ApiError<C> {
         #[track_caller]
         fn track_hop(mut self) -> Self {
