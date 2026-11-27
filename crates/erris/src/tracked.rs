@@ -698,27 +698,62 @@ where
 ///   a `From` could only guess the code of an error it knows nothing about. The code is named where
 ///   the failure happens, by a constructor on the failing step:
 ///
+///   ```
+///   use erris::prelude::*;
+///   use erris::tracked::{Result, TrackedError};
+///
+///   // `Debug`, `Display`, `std::error::Error` and a `TrackedError` that records no hop.
+///   # #[derive(Debug)]
+///   # struct ApiError(&'static str);
+///   # impl std::fmt::Display for ApiError {
+///   #     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+///   #         f.write_str(self.0)
+///   #     }
+///   # }
+///   # impl std::error::Error for ApiError {}
+///   # impl TrackedError for ApiError {
+///   #     fn track_hop(self) -> Self {
+///   #         self
+///   #     }
+///   # }
+///   impl ApiError {
+///       fn unavailable(_cause: Report) -> Self {
+///           ApiError("unavailable")
+///       }
+///   }
+///
+///   fn load() -> erris::Result<u32> {
+///       Err(erris::report!("disk gone"))
+///   }
+///
+///   fn handler() -> Result<u32, ApiError> {
+///       let n = load().map_err(ApiError::unavailable)?; // the code, named here
+///       Ok(n)
+///   }
+///
+///   assert_eq!(handler().unwrap_err().0, "unavailable");
+///   ```
+///
+///   A `From<Report>` impl does not make the bare `?` compile:
+///
 ///   ```compile_fail,E0277
 ///   use erris::prelude::*;
 ///   use erris::tracked::{Result, TrackedError};
 ///
-///   #[derive(Debug)]
-///   struct ApiError(&'static str);
-///
-///   impl std::fmt::Display for ApiError {
-///       fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-///           f.write_str(self.0)
-///       }
-///   }
-///
-///   impl std::error::Error for ApiError {}
-///
-///   impl TrackedError for ApiError {
-///       fn track_hop(self) -> Self {
-///           self
-///       }
-///   }
-///
+///   // `Debug`, `Display`, `std::error::Error` and a `TrackedError` that records no hop.
+///   # #[derive(Debug)]
+///   # struct ApiError(&'static str);
+///   # impl std::fmt::Display for ApiError {
+///   #     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+///   #         f.write_str(self.0)
+///   #     }
+///   # }
+///   # impl std::error::Error for ApiError {}
+///   # impl TrackedError for ApiError {
+///   #     fn track_hop(self) -> Self {
+///   #         self
+///   #     }
+///   # }
 ///   impl From<Report> for ApiError {
 ///       fn from(_: Report) -> Self {
 ///           ApiError("internal_error") // a guess
@@ -730,7 +765,7 @@ where
 ///   }
 ///
 ///   fn handler() -> Result<u32, ApiError> {
-///       let n = load()?; // a `Report` into `ApiError`: name the code here instead
+///       let n = load()?; // a `Report` into `ApiError`
 ///       Ok(n)
 ///   }
 ///   ```
@@ -754,6 +789,53 @@ impl<T> FromResidual<TrackedResult<Infallible, Report>> for TrackedResult<T, Rep
 /// - one typed error becomes another where its author declared the conversion, and no other: given
 ///   `From<AccessFailure> for FolderFailure`, an operation returning `FolderFailure` calls an
 ///   access check with a plain `?`.
+///
+/// ```
+/// use erris::tracked::{Err, Ok, Result, TrackedError};
+///
+/// // `Debug`, `Display`, `std::error::Error` and a `TrackedError` that records no hop.
+/// # macro_rules! failure {
+/// #     ($name:ident) => {
+/// #         #[derive(Debug)]
+/// #         struct $name;
+/// #         impl std::fmt::Display for $name {
+/// #             fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+/// #                 f.write_str(stringify!($name))
+/// #             }
+/// #         }
+/// #         impl std::error::Error for $name {}
+/// #         impl TrackedError for $name {
+/// #             fn track_hop(self) -> Self {
+/// #                 self
+/// #             }
+/// #         }
+/// #     };
+/// # }
+/// failure!(AccessFailure);
+/// failure!(FolderFailure);
+///
+/// impl From<AccessFailure> for FolderFailure {
+///     fn from(_: AccessFailure) -> Self {
+///         FolderFailure // the area maps the code
+///     }
+/// }
+///
+/// fn require_write() -> Result<(), AccessFailure> {
+///     Err(AccessFailure)
+/// }
+///
+/// fn make_folder() -> Result<(), FolderFailure> {
+///     require_write()?; // `AccessFailure` into `FolderFailure`
+///     Ok(())
+/// }
+///
+/// fn sync() -> erris::Result<()> {
+///     make_folder()?; // `FolderFailure` into a `Report`, like any std error
+///     Ok(())
+/// }
+///
+/// assert_eq!(sync().unwrap_err().to_string(), "FolderFailure");
+/// ```
 ///
 /// A tracked error that is not a std error has no `?` at all, not even into
 /// its own type: `Debug`, `Display` and `impl std::error::Error for X {}` give
@@ -787,27 +869,24 @@ impl<T> FromResidual<TrackedResult<Infallible, Report>> for TrackedResult<T, Rep
 /// ```compile_fail,E0277
 /// use erris::tracked::{Err, Ok, Result, TrackedError};
 ///
-/// macro_rules! failure {
-///     ($name:ident) => {
-///         #[derive(Debug)]
-///         struct $name;
-///
-///         impl std::fmt::Display for $name {
-///             fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-///                 f.write_str(stringify!($name))
-///             }
-///         }
-///
-///         impl std::error::Error for $name {}
-///
-///         impl TrackedError for $name {
-///             fn track_hop(self) -> Self {
-///                 self
-///             }
-///         }
-///     };
-/// }
-///
+/// // `Debug`, `Display`, `std::error::Error` and a `TrackedError` that records no hop.
+/// # macro_rules! failure {
+/// #     ($name:ident) => {
+/// #         #[derive(Debug)]
+/// #         struct $name;
+/// #         impl std::fmt::Display for $name {
+/// #             fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+/// #                 f.write_str(stringify!($name))
+/// #             }
+/// #         }
+/// #         impl std::error::Error for $name {}
+/// #         impl TrackedError for $name {
+/// #             fn track_hop(self) -> Self {
+/// #                 self
+/// #             }
+/// #         }
+/// #     };
+/// # }
 /// failure!(AccessFailure);
 /// failure!(FolderFailure);
 ///

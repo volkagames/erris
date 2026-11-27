@@ -210,10 +210,18 @@ Before turning it on:
 
 An error type of your own — say, an HTTP layer's typed error — takes part by
 implementing `erris::tracked::TrackedError`, whose one method records the hop of
-a `?`:
+a `?`, and by being a `std::error::Error`, which a `?` on its results needs
+(see [A Report stays a Report](#a-report-stays-a-report)):
 
 ```rust
 use erris::tracked::TrackedError;
+
+#[derive(Debug)]
+struct ApiError { /* code, message, cause, hops */ }
+
+impl std::fmt::Display for ApiError { /* the message */ }
+
+impl std::error::Error for ApiError {}
 
 impl TrackedError for ApiError {
     #[track_caller]
@@ -224,16 +232,67 @@ impl TrackedError for ApiError {
 ```
 
 Its functions then return `erris::Result<T, ApiError>` and use the same
-prelude `Ok`/`Err` as the rest of the code. `?` converts through `From`, as on a
-std `Result`: it passes an `ApiError` on, builds one from a std error or another
-tracked error it has a `From` for, and records one hop at the `?` on the
-converted error. A `Report` becomes an `ApiError` only if `ApiError` implements
-`From<Report>`; without it that stays explicit, where the call site picks the
-code and message. The other way round works: if `ApiError` is a std error, `?`
-in a function returning `erris::Result<T>` turns it into a `Report`, as it would
-from a std `Result`.
+prelude `Ok`/`Err` as the rest of the code. With the `axum` feature, a
+`TrackedResult` whose value and error are both axum responses is a response
+too, so a handler returns it directly:
 
-Per-area error types convert where their author declares it:
+```rust
+async fn handler() -> erris::Result<Json<User>, ApiError> {
+    let user = load_user().await?; // an `ApiError` passed on, located here
+    Ok(Json(user))
+}
+```
+
+### A Report stays a Report
+
+What a `?` between two `erris::Result`s does depends on the error it passes on:
+
+| The operand's error | Goes into a function returning | How |
+|---------------------|--------------------------------|-----|
+| a `Report` | `erris::Result<T>` only | unchanged; the hop is recorded at the `?` |
+| a typed error `A` that is a `std::error::Error` | `erris::Result<T, B>` for any `B: From<A>`: `A` itself, another typed error, a `Report` | through `From`; the hop is recorded at the `?`, on the converted error |
+| a typed error that is not a `std::error::Error` | nothing: its results take no `?` | — |
+
+Why:
+
+- **Closures and async blocks infer their error.** If a report could become
+  any type with a `From<Report>`, a closure or an async block whose error came
+  from a report's `?` would have no single error type: `E0283`, and an
+  `erris::Result::<_>::Ok(..)` at every such block. A report going only into a
+  report names the type.
+- **The code is decided where the failure happens.** A `From<Report> for
+  ApiError` sees a bare report after the fact and can only guess its code
+  (`internal_error`, most likely); every `?` on a report in a handler would
+  take that guess silently. Without the path, the step that knows what failed
+  names the code.
+- **Why `std::error::Error`.** It is what tells a typed error's `?` apart from
+  a report's: `Report` cannot be a std error (its `From<T: Error>` would clash
+  with the reflexive `From`), so the two conversions never overlap. A tracked
+  error is logged and reported, so `Debug`, `Display` and `source` are expected
+  of it anyway.
+
+A library on `erris::Result<T>`: closures and async blocks end in a plain
+`Ok(..)`:
+
+```rust
+fn load(name: &str) -> erris::Result<u32> { /* … */ }
+
+let total = |names: &[&str]| {
+    let mut sum = 0;
+    for name in names {
+        sum += load(name)?;
+    }
+    Ok(sum)
+};
+
+let task = async {
+    load("config")?;
+    Ok(())
+};
+```
+
+Per-area typed errors, both std errors, convert where their author declares it,
+and become a report like any std error:
 
 ```rust
 impl From<AccessFailure> for FolderFailure { /* map the code */ }
@@ -242,17 +301,49 @@ fn make_folder() -> erris::Result<(), FolderFailure> {
     require_write()?; // an `erris::Result<(), AccessFailure>`, converted here
     Ok(())
 }
+
+fn sync() -> erris::Result<()> {
+    make_folder()?; // `FolderFailure` into a `Report`
+    Ok(())
+}
 ```
 
-With the `axum` feature, a `TrackedResult` whose value and error are both axum
-responses is a response too, so a handler returns it directly:
+A typed error made from a report is made at the step that failed, by a
+constructor that picks the code and keeps the report as its cause:
 
 ```rust
-async fn handler() -> erris::Result<Json<User>, ApiError> {
-    let user = load_user().await?; // an `ApiError` passed on, located here
+async fn handler(id: UserId) -> erris::Result<Json<User>, ApiError> {
+    let user = load_user(id) // an `erris::Result<User>`
+        .await
+        .map_err(|report| ApiError::unavailable("user store", report))?;
     Ok(Json(user))
 }
 ```
+
+A tracked error type that is not a std error gains `?` with two impls:
+
+```rust
+impl std::fmt::Display for ApiError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}: {}", self.code, self.message)
+    }
+}
+
+impl std::error::Error for ApiError {} // with `source` if it carries a cause
+```
+
+What it changes, by the code you have:
+
+| Your code | What changes |
+|-----------|--------------|
+| `erris::Result<T>` only | nothing; an `erris::Result::<_>::Ok(..)` added to a closure or an async block can go |
+| typed errors that are std errors, converting through `From` | nothing |
+| a tracked error type that is not a std error | `Display` and `impl std::error::Error`, once per type |
+| a `?` that turned a `Report` into a typed error through `From<Report>` | a compile error at that `?`, the place the code was being guessed: name it there |
+| a `?` on `as_mut()`'s `TrackedResult<_, &mut E>`, or on a `TrackedResult<_, &Report>` | no `?`: std makes `&E` a std error, not `&mut E`; take the error out, or `as_ref()` over a std error |
+
+The cost is a breaking change: a tracked error type that is not a std error
+loses `?`, even into its own type, until it gets the two impls.
 
 ### Enabling `tracked` in an application
 
@@ -276,9 +367,11 @@ async fn handler() -> erris::Result<Json<User>, ApiError> {
 | `E0599` no method `transpose` on `Option<TrackedResult<_>>` | the glob is missing | `use erris::prelude::*;` (brings `OptionTranspose`) |
 | a std API wants `Result` (`try_join_all`, diesel `transaction`, `OnceCell::get_or_try_init`) | it is bounded on std `Result` | `.into_std()` |
 | `erris::Result<T, E>` does not compile | `E` does not implement `TrackedError` | implement it, or `std::result::Result<T, E>` |
-| `E0283` type annotations needed on the `Ok(..)` of a closure or an async block | its error type has no hint but a `?`, which any type with a `From` impl would fit | name it: `erris::Result::<_>::Ok(..)` for a `Report`, or a return type on the closure |
-| `E0283` type annotations needed on `Err(x.into())?` | the residual's error type was taken from the function's return type, and now any type the return type has a `From` for would fit | `Err(B::from(x))?`, or `return Err(x.into())` |
-| `E0283` type annotations needed on `make()?`, where `make` is generic over its error type | the same: `make`'s error type was taken from the caller's return type | a turbofish: `make::<B>()?` |
+| `E0277` the trait bound `X: std::error::Error` is not satisfied, on a `?` | `X` is a tracked error that is not a std error | `Display` and `impl std::error::Error for X {}` |
+| `E0277` `?` couldn't convert the error: `erris::Report: std::error::Error` is not satisfied | a `?` on an `erris::Result<T>` in a function returning a typed error: a report goes only into a report | name the error at that step: `.map_err(\|report\| ApiError::unavailable(.., report))?` |
+| `E0283` type annotations needed on the `Ok(..)` of a closure or an async block | its error type has no hint but a `?` on a typed error, which any type with a `From` impl would fit | a return type on the closure, or `erris::Result::<_, B>::Ok(..)` |
+| `E0283` type annotations needed on `Err(x.into())?` | the residual's error type is not taken from the function's return type: any type the return type has a `From` for would fit | `Err(B::from(x))?`, or `return Err(x.into())` |
+| `E0283` type annotations needed on `make()?`, where `make` is generic over its error type | the same: `make`'s error type is not taken from the caller's return type | a turbofish: `make::<B>()?` |
 
 ### Libraries
 
@@ -315,27 +408,37 @@ Full API documentation: [docs.rs/erris](https://docs.rs/erris).
 
 ## Upgrading from 3.4
 
-- **`tracked`: `?` converts between tracked error types through `From`.** A
-  `?` on an `erris::Result<T, A>` compiles in a function returning
+All of these concern `tracked`; see
+[A Report stays a Report](#a-report-stays-a-report) for the rules and their
+reasons.
+
+- **A `?` on a `TrackedResult` needs a `Report` or a std error.** A tracked
+  error type that is not a `std::error::Error` loses `?`, even into its own
+  type: give it `Display` and `impl std::error::Error for X {}`.
+- **`?` converts between typed errors through `From`.** A `?` on an
+  `erris::Result<T, A>`, `A` a std error, compiles in a function returning
   `erris::Result<U, B>` wherever `B: From<A>`, and records one hop at the `?`.
-  Same-type `?` and a std error into a `Report` behave as before.
-- **`tracked`: `?` may turn a `Report` into a tracked error type.** 3.4 never
-  did; now it does wherever the type implements `From<Report>`. For the author
-  of such a type, that impl is a choice: with it, any `?` on an
-  `erris::Result<T>` in a function returning your type converts silently,
-  with whatever code and message your `From` picks; without it, every
-  conversion stays explicit at the call site, as before.
-- **`tracked`: the error type of a `?`'s operand is no longer taken from the
-  function's return type.** Any type the return type has a `From` for would
-  fit, so where nothing else names it the `?` is `E0283`:
-  - a closure or an async block that ends in `Ok(..)` with nothing else naming
-    the error type: write `erris::Result::<_>::Ok(..)` for a `Report`, or give
-    the closure a return type;
+  A typed std error into a `Report` behaves as in 3.4.0.
+- **A `Report` never becomes a typed error through `?`.** 3.4.2 converted it
+  where the type implemented `From<Report>`; that `?` is now a compile error:
+  name the error at that step with its constructor, which picks the code and
+  keeps the report as its cause. A `From<Report>` kept for other uses is
+  harmless.
+- **A closure or an async block over a `Report` infers it again.** The
+  `erris::Result::<_>::Ok(..)` annotations added for 3.4.2 can go.
+- **The error type of a `?`'s operand is not taken from the function's return
+  type** where any type the return type has a `From` for would fit; there the
+  `?` is `E0283`:
+  - a closure or an async block whose error comes from a typed error's `?`:
+    give it a return type, or write `erris::Result::<_, B>::Ok(..)`;
   - `Err(x.into())?` in a function returning `erris::Result<T, B>`: write
     `Err(B::from(x))?`, or `return Err(x.into())`;
   - `make()?`, where `make` is generic over its error type
     (`fn make<E: TrackedError + From<Code>>() -> erris::Result<(), E>`): write
     `make::<B>()?`.
+- **No `?` on `TrackedResult<_, &mut E>`** (from `as_mut`) **or
+  `TrackedResult<_, &Report>`**: take the error out, or use `as_ref()` over a
+  std error, whose `&E` passes a `?`.
 
 ## Upgrading from 3.3
 
