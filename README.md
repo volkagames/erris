@@ -250,6 +250,7 @@ What a `?` between two `erris::Result`s does depends on the error it passes on:
 | The operand's error | Goes into a function returning | How |
 |---------------------|--------------------------------|-----|
 | a `Report` | `erris::Result<T>` only | unchanged; the hop is recorded at the `?` |
+| a `&Report` or `&mut Report` (from `as_ref()` / `as_mut()`) | a result over the same borrow only | unchanged; a borrow records no hop |
 | a typed error `A` that is a `std::error::Error` | `erris::Result<T, B>` for any `B: From<A>`: `A` itself, another typed error, a `Report` | through `From`; the hop is recorded at the `?`, on the converted error |
 | a typed error that is not a `std::error::Error` | nothing: its results take no `?` and are not `Try`, so no `try_fold`, `try_for_each`, `try_collect` or `try` blocks either (`collect`, `Sum`, `IntoStd` and the inherent methods still work) | — |
 
@@ -347,7 +348,7 @@ What it changes, by the code you have:
 | typed errors that are std errors, converting through `From` | nothing |
 | a tracked error type that is not a std error | `Display` and `impl std::error::Error`, once per type |
 | a `?` on an `erris::Result<T>` that turned the report into a typed error through `From<Report>` | a compile error at that `?`, the place the code was being guessed: name it there |
-| a `?` on `as_mut()`'s `TrackedResult<_, &mut E>`, or on a `TrackedResult<_, &Report>` | no `?`: std makes `&E` a std error, not `&mut E`; take the error out, or `as_ref()` over a std error |
+| a `?` on `as_mut()`'s `TrackedResult<_, &mut E>` of a typed error | no `?`: std makes `&E` a std error, not `&mut E`; take the error out, or `as_ref()` over a std error. A borrowed `Report`, `&` or `&mut`, keeps its `?` |
 
 The cost is a breaking change: a tracked error type that is not a std error
 loses `?`, even into its own type, and the `try_*` adaptors, until it gets the
@@ -376,7 +377,7 @@ two impls.
 | a std API wants `Result` (`try_join_all`, diesel `transaction`, `OnceCell::get_or_try_init`) | it is bounded on std `Result` | `.into_std()` |
 | `erris::Result<T, E>` does not compile | `E` does not implement `TrackedError` | implement it, or `std::result::Result<T, E>` |
 | `E0277` the trait bound `X: std::error::Error` is not satisfied, on a `?` | `X` is a tracked error that is not a std error | `Display` and `impl std::error::Error for X {}` |
-| `E0277` the trait bound `&mut X: std::error::Error` is not satisfied (implemented for `&X`, but not for `&mut X`), or `erris::Report: std::error::Error` is not satisfied, required for `&erris::Report`, on a `?` | the result came from `as_mut()`, or from `as_ref()` over a `Report`: `&mut E` and `&Report` are no std errors | take the error out (`res?` on the owned result), or `as_ref()` over a std error |
+| `E0277` the trait bound `&mut X: std::error::Error` is not satisfied (implemented for `&X`, but not for `&mut X`), on a `?` | the result came from `as_mut()` over a typed error: `&mut E` is no std error | take the error out (`res?` on the owned result), or `as_ref()` over a std error |
 | `E0277` `?` couldn't convert the error: `erris::Report: std::error::Error` is not satisfied | a `?` on an `erris::Result<T>` in a function returning a typed error: a report goes only into a report | name the error at that step: a constructor that keeps the report as its source, through `map_err`, or the extension your error type's crate provides (treat: `wrap_api_code`) |
 | `E0283` type annotations needed on the `Ok(..)` of a closure or an async block | its error type has no hint but a `?` on a typed error, which any type with a `From` impl would fit | a return type on the closure, or `erris::Result::<_, B>::Ok(..)` |
 | `E0283` type annotations needed on `Err(x.into())?` | the residual's error type is not taken from the function's return type: any type the return type has a `From` for would fit | `Err(B::from(x))?`, or `return Err(x.into())` |
@@ -449,9 +450,10 @@ reasons.
   - `make()?`, where `make` is generic over its error type
     (`fn make<E: TrackedError + From<Code>>() -> erris::Result<(), E>`): write
     `make::<B>()?`.
-- **No `?` on `TrackedResult<_, &mut E>`** (from `as_mut`) **or
-  `TrackedResult<_, &Report>`**: take the error out, or use `as_ref()` over a
-  std error, whose `&E` passes a `?`.
+- **No `?` on `TrackedResult<_, &mut E>` of a typed error** (from `as_mut`):
+  take the error out, or use `as_ref()` over a std error, whose `&E` passes a
+  `?`. A borrowed `Report`, `&Report` or `&mut Report`, keeps its `?` into a
+  result over the same borrow.
 
 ## Upgrading from 3.3
 

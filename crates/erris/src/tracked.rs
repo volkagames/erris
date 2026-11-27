@@ -169,10 +169,11 @@ impl<E: TrackedError> TrackedError for &E {
 
 /// A borrowed error has nowhere to record the hop.
 ///
-/// A `?` on a result holding one does not compile: std makes `&E` a
-/// `std::error::Error` but not `&mut E`. Such a result comes from
+/// A `?` on a result holding one of a typed error does not compile: std makes
+/// `&E` a `std::error::Error` but not `&mut E`. Such a result comes from
 /// [`as_mut`](TrackedResult::as_mut); read the error out of it, or take the
 /// shared view, `as_ref`, whose `&E` passes a `?` when `E` is a std error.
+/// A `&mut Report` passes a `?` into its own kind.
 ///
 /// ```compile_fail,E0277
 /// use erris::tracked::{Ok, Result, TrackedError};
@@ -782,6 +783,31 @@ impl<T> FromResidual<TrackedResult<Infallible, Report>> for TrackedResult<T, Rep
     fn from_residual(residual: TrackedResult<Infallible, Report>) -> Self {
         match residual {
             Err(e) => Err(e.track_hop()),
+        }
+    }
+}
+
+/// `?` on a `TrackedResult` holding a borrowed [`Report`], from
+/// [`as_ref`](TrackedResult::as_ref), inside a function returning the same
+/// borrow: it passes on unchanged. A borrowed report has nowhere to record the
+/// hop. Like an owned one, it goes only into its own kind.
+impl<'a, T> FromResidual<TrackedResult<Infallible, &'a Report>> for TrackedResult<T, &'a Report> {
+    fn from_residual(residual: TrackedResult<Infallible, &'a Report>) -> Self {
+        match residual {
+            Err(e) => Err(e),
+        }
+    }
+}
+
+/// `?` on a `TrackedResult` holding a mutably borrowed [`Report`], from
+/// [`as_mut`](TrackedResult::as_mut), inside a function returning the same
+/// borrow: it passes on unchanged, with no hop recorded, as for `&Report`.
+impl<'a, T> FromResidual<TrackedResult<Infallible, &'a mut Report>>
+    for TrackedResult<T, &'a mut Report>
+{
+    fn from_residual(residual: TrackedResult<Infallible, &'a mut Report>) -> Self {
+        match residual {
+            Err(e) => Err(e),
         }
     }
 }

@@ -495,6 +495,35 @@ fn unwrap_on_an_error_panics_with_the_report() {
 }
 
 #[test]
+fn a_borrowed_report_passes_a_question_mark() {
+    // The views of a report result pass a `?` into a result over the same
+    // borrow, unchanged: a borrowed report records no hop.
+    fn shared(res: &Result<u32>) -> Result<&u32, &Report> {
+        let n = res.as_ref()?;
+        Ok(n)
+    }
+    fn exclusive(res: &mut Result<u32>) -> Result<&mut u32, &mut Report> {
+        let n = res.as_mut()?;
+        Ok(n)
+    }
+
+    let mut failed = leaf();
+    let report = shared(&failed).unwrap_err();
+    assert_eq!(report.to_string(), "boom");
+    assert_eq!(lines(report), [LEAF]);
+    let report = exclusive(&mut failed).unwrap_err();
+    assert_eq!(report.to_string(), "boom");
+    assert_eq!(lines(report), [LEAF]);
+
+    let mut found = ok(4);
+    assert_eq!(shared(&found).ok(), Some(&4));
+    if let Ok(n) = exclusive(&mut found) {
+        *n += 1;
+    }
+    assert_eq!(found.ok(), Some(5));
+}
+
+#[test]
 fn borrowing_adapters_stay_tracked() {
     let mut value: Result<String> = Ok("ab".to_string());
     assert_eq!(value.as_ref().ok().map(String::len), Some(2));
