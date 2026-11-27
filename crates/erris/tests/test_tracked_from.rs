@@ -1,6 +1,7 @@
 //! `?` between two tracked error types: a residual converts into the function's
 //! error type through the `From` impl its author declared, and the `?` records
-//! one hop, on the converted error, at its own line.
+//! one hop, on the converted error, at its own line. The residual's error is a
+//! std error, which a `?` between tracked error types requires.
 #![cfg(feature = "tracked")]
 
 use erris::prelude::*;
@@ -8,7 +9,7 @@ use erris::tracked::{Result, TrackedError};
 use std::panic::Location;
 use std::result::Result as StdResult;
 
-/// A tracked error that records every hop, starting with the line it was
+/// A tracked std error that records every hop, starting with the line it was
 /// raised on, and the error types it came through.
 macro_rules! tracked_error {
     ($name:ident) => {
@@ -39,6 +40,14 @@ macro_rules! tracked_error {
                 self
             }
         }
+
+        impl std::fmt::Display for $name {
+            fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str(self.message)
+            }
+        }
+
+        impl std::error::Error for $name {}
     };
 }
 
@@ -132,8 +141,8 @@ fn the_same_error_type_passes_through_unchanged() {
     assert_eq!(e.lines, [ACCESS_LEAF, FOLDER_HOP, HOP]);
 }
 
-/// A tracked error that records no hop and is no std error: only the error it
-/// is converted into can record the hop of a `?`.
+/// A tracked error that records no hop: only the error it is converted into
+/// can record the hop of a `?`.
 #[derive(Debug)]
 struct Silent {
     line: u32,
@@ -144,6 +153,14 @@ impl TrackedError for Silent {
         self
     }
 }
+
+impl std::fmt::Display for Silent {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("silent")
+    }
+}
+
+impl std::error::Error for Silent {}
 
 impl From<Silent> for FolderError {
     fn from(e: Silent) -> Self {
@@ -174,7 +191,7 @@ fn the_hop_is_recorded_after_the_conversion() {
 }
 
 /// A tracked error that is a std error becomes a `Report` at the `?`, located
-/// there once, as before conversions between tracked errors.
+/// there once, as any std error does.
 #[derive(Debug)]
 struct StdTracked(&'static str);
 
@@ -299,6 +316,12 @@ mod groups {
 
     /// As treat's: a `?` on the line the error was raised on, or already
     /// tracked on, adds no second frame.
+    impl<C> std::fmt::Display for ApiError<C> {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str(self.message)
+        }
+    }
+
     impl<C> TrackedError for ApiError<C> {
         #[track_caller]
         fn track_hop(mut self) -> Self {
@@ -314,8 +337,17 @@ mod groups {
         }
     }
 
+    /// A failure is a std error, as treat's are, so a `?` converts it.
     #[derive(Debug)]
     struct AccessFailure(ApiError<AccessCode>);
+
+    impl std::fmt::Display for AccessFailure {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            self.0.fmt(f)
+        }
+    }
+
+    impl std::error::Error for AccessFailure {}
 
     impl TrackedError for AccessFailure {
         #[track_caller]
@@ -326,6 +358,14 @@ mod groups {
 
     #[derive(Debug)]
     struct FolderFailure(ApiError<FolderCode>);
+
+    impl std::fmt::Display for FolderFailure {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            self.0.fmt(f)
+        }
+    }
+
+    impl std::error::Error for FolderFailure {}
 
     impl TrackedError for FolderFailure {
         #[track_caller]
@@ -404,6 +444,7 @@ mod groups {
             }
         }
 
+        // The target of a conversion need not be a std error, only its source.
         const EDGE: u32 = line!() + 2;
         fn edge() -> Result<&'static str, ApiError<ErrorCode>> {
             let made = make_folder(false, false)?;

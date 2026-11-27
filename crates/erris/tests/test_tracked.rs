@@ -210,6 +210,41 @@ fn question_mark_tracks_inside_an_async_fn() {
     assert_eq!(lines(&result.unwrap_err()), [ASYNC_HOP, ASYNC_LEAF]);
 }
 
+// A report goes only into a report, so a closure or an async block takes its
+// error type from a report's `?`: neither below names it before a method of
+// `Report` is called on what it returns.
+
+#[test]
+fn a_report_question_mark_names_the_error_of_a_closure() {
+    const CLOSURE: u32 = line!() + 2;
+    let hop = || {
+        let n = mid()?;
+        Ok(n)
+    };
+
+    let report = hop().unwrap_err();
+    assert_eq!(report.to_string(), "boom");
+    assert_eq!(lines(&report), [CLOSURE, MID, LEAF]);
+}
+
+#[test]
+fn a_report_question_mark_names_the_error_of_an_async_block() {
+    const BLOCK: u32 = line!() + 2;
+    let hop = async {
+        mid()?;
+        Ok(())
+    };
+
+    let mut future = std::pin::pin!(hop);
+    let mut context = std::task::Context::from_waker(std::task::Waker::noop());
+    let std::task::Poll::Ready(result) = future.as_mut().poll(&mut context) else {
+        panic!("nothing in the future suspends");
+    };
+    let report = result.unwrap_err();
+    assert_eq!(report.to_string(), "boom");
+    assert_eq!(lines(&report), [BLOCK, MID, LEAF]);
+}
+
 #[test]
 fn a_hop_without_question_mark_adds_no_frame() {
     // Tracking is tied to `?`: handing the value on leaves the chain as it is.

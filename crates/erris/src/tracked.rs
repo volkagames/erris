@@ -31,11 +31,15 @@
 //! implementing [`TrackedError`], which says how a `?` records its hop: an
 //! HTTP layer's typed error, say, so that its handlers return
 //! `erris::Result<T, ApiError>` and read the same `Ok`/`Err` as the code they
-//! call. `?` converts between tracked error types through `From`, as it does
-//! on a std `Result`: it passes such an error on unchanged, turns one into
-//! another where a `From` impl says so, and does not turn a `Report` into it
-//! unless its author wrote `From<Report>`. An error of its own that is a std
-//! error becomes a `Report`, as it would through a std `Result`.
+//! call. What a `?` between two `TrackedResult`s does depends on the error it
+//! passes on:
+//!
+//! - a `Report` stays a `Report`: it goes only into a function returning a `Report`, so a closure
+//!   or an async block gets its error type from such a `?` with no annotation, and a report never
+//!   becomes a typed error behind the code's back — that code is named where the failure happens;
+//! - an error of its own that is a `std::error::Error` converts through `From`, as on a std
+//!   `Result`: unchanged into its own type, into another tracked type where a `From` impl says so,
+//!   into a `Report` like any std error. A tracked error that is not a std error has no `?`.
 //!
 //! A function whose signature a foreign trait dictates keeps returning std
 //! `Result`; `?` converts in both directions and tracks in both.
@@ -72,7 +76,9 @@ pub enum TrackedResult<T, E: TrackedError = Report> {
 ///
 /// [`Report`] implements it, and so do borrows of any implementor (as a no-op,
 /// since a borrowed error cannot be extended). A crate with its own error type
-/// implements it to return `erris::Result<T, ThatError>`:
+/// implements it to return `erris::Result<T, ThatError>`, and makes the type a
+/// `std::error::Error` too, which a `?` on its results requires (see the
+/// [`FromResidual`] impls):
 ///
 /// ```
 /// use erris::tracked::{Err, Ok, Result, TrackedError};
@@ -82,6 +88,14 @@ pub enum TrackedResult<T, E: TrackedError = Report> {
 /// struct ApiError {
 ///     hops: Vec<&'static Location<'static>>,
 /// }
+///
+/// impl std::fmt::Display for ApiError {
+///     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+///         f.write_str("api error")
+///     }
+/// }
+///
+/// impl std::error::Error for ApiError {}
 ///
 /// impl TrackedError for ApiError {
 ///     #[track_caller]
@@ -150,6 +164,37 @@ impl<E: TrackedError> TrackedError for &E {
 }
 
 /// A borrowed error has nowhere to record the hop.
+///
+/// A `?` on a result holding one does not compile: std makes `&E` a
+/// `std::error::Error` but not `&mut E`. Such a result comes from
+/// [`as_mut`](TrackedResult::as_mut); read the error out of it, or take the
+/// shared view, `as_ref`, whose `&E` passes a `?` when `E` is a std error.
+///
+/// ```compile_fail,E0277
+/// use erris::tracked::{Ok, Result, TrackedError};
+///
+/// #[derive(Debug)]
+/// struct ApiError;
+///
+/// impl std::fmt::Display for ApiError {
+///     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+///         f.write_str("api error")
+///     }
+/// }
+///
+/// impl std::error::Error for ApiError {}
+///
+/// impl TrackedError for ApiError {
+///     fn track_hop(self) -> Self {
+///         self
+///     }
+/// }
+///
+/// fn value(res: &mut Result<u32, ApiError>) -> Result<&mut u32, &mut ApiError> {
+///     let n = res.as_mut()?; // `&mut ApiError` is no std error
+///     Ok(n)
+/// }
+/// ```
 impl<E: TrackedError> TrackedError for &mut E {
     fn track_hop(self) -> Self {
         self
@@ -585,7 +630,13 @@ impl<'a, T, E: TrackedError> IntoIterator for &'a mut TrackedResult<T, E> {
     }
 }
 
-impl<T, E: TrackedError> Try for TrackedResult<T, E> {
+/// A `TrackedResult` takes a `?` where its error has somewhere to go: it is a
+/// [`Report`], or a `std::error::Error` (see the [`FromResidual`] impls).
+impl<T, E> Try for TrackedResult<T, E>
+where
+    E: TrackedError,
+    Self: FromResidual<TrackedResult<Infallible, E>>,
+{
     type Output = T;
     type Residual = TrackedResult<Infallible, E>;
 
@@ -601,43 +652,164 @@ impl<T, E: TrackedError> Try for TrackedResult<T, E> {
     }
 }
 
-impl<T, E: TrackedError> Residual<T> for TrackedResult<Infallible, E> {
+impl<T, E> Residual<T> for TrackedResult<Infallible, E>
+where
+    E: TrackedError,
+    TrackedResult<T, E>: FromResidual<Self>,
+{
     type TryType = TrackedResult<T, E>;
 }
 
-/// `?` on a `TrackedResult` inside a function returning a `TrackedResult` whose
-/// error type can be built from it through `From`, as `?` on a std `Result`
-/// converts. The hop is recorded once, at the `?`, on the converted error:
+/// `?` on a `TrackedResult` holding a [`Report`], inside a function returning
+/// one: the report passes on unchanged, and the hop is recorded at the `?`.
+///
+/// A `Report` goes only into a `Report`; this is what keeps it apart from the
+/// conversion between typed errors below, which takes std errors only, and a
+/// `Report` is not one. It buys two things:
+///
+/// - a closure or an async block whose error comes from a report's `?` is a `Report` one, with a
+///   plain `Ok(..)` at its end and no annotation:
+///
+///   ```
+///   use erris::be;
+///   use erris::prelude::*;
+///
+///   fn load(name: &str) -> erris::Result<u32> {
+///       be::non_empty!(name)?;
+///       Ok(7)
+///   }
+///
+///   let total = |names: &[&str]| {
+///       let mut sum = 0;
+///       for name in names {
+///           sum += load(name)?;
+///       }
+///       Ok(sum)
+///   };
+///   assert_eq!(total(&["a", "b"]).ok(), Some(14));
+///
+///   let _task = async {
+///       load("a")?;
+///       Ok(())
+///   };
+///   ```
+///
+/// - a report never turns into a typed error through `?`, even one with a `From<Report>` impl: such
+///   a `From` could only guess the code of an error it knows nothing about. The code is named where
+///   the failure happens, by a constructor on the failing step:
+///
+///   ```compile_fail,E0277
+///   use erris::prelude::*;
+///   use erris::tracked::{Result, TrackedError};
+///
+///   #[derive(Debug)]
+///   struct ApiError(&'static str);
+///
+///   impl std::fmt::Display for ApiError {
+///       fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+///           f.write_str(self.0)
+///       }
+///   }
+///
+///   impl std::error::Error for ApiError {}
+///
+///   impl TrackedError for ApiError {
+///       fn track_hop(self) -> Self {
+///           self
+///       }
+///   }
+///
+///   impl From<Report> for ApiError {
+///       fn from(_: Report) -> Self {
+///           ApiError("internal_error") // a guess
+///       }
+///   }
+///
+///   fn load() -> erris::Result<u32> {
+///       Err(erris::report!("disk gone"))
+///   }
+///
+///   fn handler() -> Result<u32, ApiError> {
+///       let n = load()?; // a `Report` into `ApiError`: name the code here instead
+///       Ok(n)
+///   }
+///   ```
+impl<T> FromResidual<TrackedResult<Infallible, Report>> for TrackedResult<T, Report> {
+    #[track_caller]
+    fn from_residual(residual: TrackedResult<Infallible, Report>) -> Self {
+        match residual {
+            Err(e) => Err(e.track_hop()),
+        }
+    }
+}
+
+/// `?` on a `TrackedResult` whose error is a `std::error::Error`, inside a
+/// function returning a `TrackedResult` whose error can be built from it
+/// through `From`, as `?` on a std `Result` converts. The hop is recorded once,
+/// at the `?`, on the converted error:
 ///
 /// - the same error type passes through the reflexive `From`, unchanged;
-/// - an error of its own that is a std error, such as an HTTP layer's typed error, becomes a
-///   `Report` inside a function returning an erris `Result`, as it would through a std `Result`;
-/// - one tracked error type becomes another where its author declared the conversion, and no other:
-///   given `From<AccessFailure> for FolderFailure`, an operation returning `FolderFailure` calls an
+/// - a typed error, such as an HTTP layer's, becomes a `Report` inside a function returning
+///   `erris::Result<T>`, as any std error does;
+/// - one typed error becomes another where its author declared the conversion, and no other: given
+///   `From<AccessFailure> for FolderFailure`, an operation returning `FolderFailure` calls an
 ///   access check with a plain `?`.
 ///
-/// erris declares no `From<Report>` for another error type, so a `Report` becomes, say, an HTTP
-/// error only where the author of that error type wrote the conversion.
-///
-/// Without the `From` impl, the `?` does not compile:
+/// A tracked error that is not a std error has no `?` at all, not even into
+/// its own type: `Debug`, `Display` and `impl std::error::Error for X {}` give
+/// it one. A tracked error is an error that gets logged and reported, so these
+/// are what its readers expect of it anyway.
 ///
 /// ```compile_fail,E0277
 /// use erris::tracked::{Err, Ok, Result, TrackedError};
 ///
-/// struct AccessFailure;
-/// struct FolderFailure;
+/// #[derive(Debug)]
+/// struct ApiError; // no `Display`, no `std::error::Error`
 ///
-/// impl TrackedError for AccessFailure {
+/// impl TrackedError for ApiError {
 ///     fn track_hop(self) -> Self {
 ///         self
 ///     }
 /// }
 ///
-/// impl TrackedError for FolderFailure {
-///     fn track_hop(self) -> Self {
-///         self
-///     }
+/// fn leaf() -> Result<u32, ApiError> {
+///     Err(ApiError)
 /// }
+///
+/// fn handler() -> Result<u32, ApiError> {
+///     let n = leaf()?;
+///     Ok(n)
+/// }
+/// ```
+///
+/// Without the `From` impl, the `?` does not compile either:
+///
+/// ```compile_fail,E0277
+/// use erris::tracked::{Err, Ok, Result, TrackedError};
+///
+/// macro_rules! failure {
+///     ($name:ident) => {
+///         #[derive(Debug)]
+///         struct $name;
+///
+///         impl std::fmt::Display for $name {
+///             fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+///                 f.write_str(stringify!($name))
+///             }
+///         }
+///
+///         impl std::error::Error for $name {}
+///
+///         impl TrackedError for $name {
+///             fn track_hop(self) -> Self {
+///                 self
+///             }
+///         }
+///     };
+/// }
+///
+/// failure!(AccessFailure);
+/// failure!(FolderFailure);
 ///
 /// fn require_write() -> Result<(), AccessFailure> {
 ///     Err(AccessFailure)
@@ -649,14 +821,15 @@ impl<T, E: TrackedError> Residual<T> for TrackedResult<Infallible, E> {
 /// }
 /// ```
 ///
-/// Neither side's error type is inferred from the other, since any pair with a
-/// `From` impl would fit: a closure or an async block names its error type in
-/// its return type or by how its result is used, and the operand of a `?` names
-/// its own — `Err(B::from(x))?` rather than `Err(x.into())?`, `make::<B>()?`
-/// for a callee generic over its error type.
+/// The operand's error type is not inferred from the function's, since any
+/// type the function's error has a `From` for would fit: a closure or an async
+/// block over a typed error names its error type in its return type or by how
+/// its result is used, and the operand of a `?` names its own —
+/// `Err(B::from(x))?` rather than `Err(x.into())?`, `make::<B>()?` for a callee
+/// generic over its error type.
 impl<T, E, F> FromResidual<TrackedResult<Infallible, E>> for TrackedResult<T, F>
 where
-    E: TrackedError,
+    E: TrackedError + std::error::Error,
     F: TrackedError + From<E>,
 {
     #[track_caller]

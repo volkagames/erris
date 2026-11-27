@@ -3,7 +3,6 @@
 #![cfg(feature = "tracked")]
 
 use erris::prelude::*;
-use erris::report;
 use erris::tracked::{Result, TrackedError};
 use std::panic::Location;
 use std::result::Result as StdResult;
@@ -157,18 +156,18 @@ fn iterators_collect_into_a_tracked_result() {
 }
 
 #[test]
-fn a_report_closure_still_infers_its_error() {
-    // The error type of a closure or an async block is inferred from its `?`
-    // on a `TrackedResult`, as before other error types could be named.
-    fn report_leaf() -> Result<u32> {
-        Err(report!("boom"))
-    }
-    let run = || {
-        let n = report_leaf()?;
+fn a_borrowed_error_passes_a_question_mark() {
+    // `&ApiError` is a std error because `ApiError` is one, so the shared view
+    // of a result passes a `?` into a result over the same borrow.
+    fn value(res: &Result<u32, ApiError>) -> Result<&u32, &ApiError> {
+        let n = res.as_ref()?;
         Ok(n)
-    };
-    let report: Report = run().unwrap_err();
-    assert_eq!(report.to_string(), "boom");
+    }
+
+    let failed = leaf();
+    assert_eq!(value(&failed).unwrap_err().code, "not_found");
+    let found = Ok(3);
+    assert_eq!(value(&found).ok(), Some(&3));
 }
 
 #[cfg(feature = "axum")]
