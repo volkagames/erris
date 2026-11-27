@@ -224,11 +224,25 @@ impl TrackedError for ApiError {
 ```
 
 Its functions then return `erris::Result<T, ApiError>` and use the same
-prelude `Ok`/`Err` as the rest of the code. `?` passes an `ApiError` on and
-builds one from a std error it has a `From` for, but never turns a `Report` into
-it: that stays explicit, where the call site picks the code and message. The
-other way round works: if `ApiError` is a std error, `?` in a function returning
-`erris::Result<T>` turns it into a `Report`, as it would from a std `Result`.
+prelude `Ok`/`Err` as the rest of the code. `?` converts through `From`, as on a
+std `Result`: it passes an `ApiError` on, builds one from a std error or another
+tracked error it has a `From` for, and records one hop at the `?` on the
+converted error. A `Report` becomes an `ApiError` only if `ApiError` implements
+`From<Report>`; without it that stays explicit, where the call site picks the
+code and message. The other way round works: if `ApiError` is a std error, `?`
+in a function returning `erris::Result<T>` turns it into a `Report`, as it would
+from a std `Result`.
+
+Per-area error types convert where their author declares it:
+
+```rust
+impl From<AccessFailure> for FolderFailure { /* map the code */ }
+
+fn make_folder() -> erris::Result<(), FolderFailure> {
+    require_write()?; // an `erris::Result<(), AccessFailure>`, converted here
+    Ok(())
+}
+```
 
 With the `axum` feature, a `TrackedResult` whose value and error are both axum
 responses is a response too, so a handler returns it directly:
@@ -262,6 +276,7 @@ async fn handler() -> erris::Result<Json<User>, ApiError> {
 | `E0599` no method `transpose` on `Option<TrackedResult<_>>` | the glob is missing | `use erris::prelude::*;` (brings `OptionTranspose`) |
 | a std API wants `Result` (`try_join_all`, diesel `transaction`, `OnceCell::get_or_try_init`) | it is bounded on std `Result` | `.into_std()` |
 | `erris::Result<T, E>` does not compile | `E` does not implement `TrackedError` | implement it, or `std::result::Result<T, E>` |
+| `E0283` type annotations needed on the `Ok(..)` of a closure or an async block | its error type has no hint but a `?`, which any type with a `From` impl would fit | name it: `erris::Result::<_>::Ok(..)` for a `Report`, or a return type on the closure |
 
 ### Libraries
 
@@ -295,6 +310,17 @@ cargo +nightly check --all-targets --features erris/tracked
 Minimum supported Rust version: 1.86; `tracked` needs a nightly toolchain.
 
 Full API documentation: [docs.rs/erris](https://docs.rs/erris).
+
+## Upgrading from 3.4
+
+- **`tracked`: `?` converts between tracked error types through `From`.** A
+  `?` on an `erris::Result<T, A>` compiles in a function returning
+  `erris::Result<U, B>` wherever `B: From<A>`, and records one hop at the `?`.
+  Same-type `?` and a std error into a `Report` behave as before.
+- **`tracked`: a closure or an async block no longer infers its error type from
+  a `?` alone.** One that ends in `Ok(..)` with nothing else naming the error
+  type is `E0283`; name it — `erris::Result::<_>::Ok(..)` for a `Report`, or a
+  return type on the closure.
 
 ## Upgrading from 3.3
 

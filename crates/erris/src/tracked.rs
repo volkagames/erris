@@ -31,10 +31,11 @@
 //! implementing [`TrackedError`], which says how a `?` records its hop: an
 //! HTTP layer's typed error, say, so that its handlers return
 //! `erris::Result<T, ApiError>` and read the same `Ok`/`Err` as the code they
-//! call. `?` passes such an error on unchanged and does not turn a `Report`
-//! into it: that conversion stays explicit at the call site. The other way
-//! round, an error of its own that is a std error becomes a `Report`, as it
-//! would through a std `Result`.
+//! call. `?` converts between tracked error types through `From`, as it does
+//! on a std `Result`: it passes such an error on unchanged, turns one into
+//! another where a `From` impl says so, and does not turn a `Report` into it
+//! unless its author wrote `From<Report>`. An error of its own that is a std
+//! error becomes a `Report`, as it would through a std `Result`.
 //!
 //! A function whose signature a foreign trait dictates keeps returning std
 //! `Result`; `?` converts in both directions and tracks in both.
@@ -604,34 +605,62 @@ impl<T, E: TrackedError> Residual<T> for TrackedResult<Infallible, E> {
     type TryType = TrackedResult<T, E>;
 }
 
-/// `?` on a `TrackedResult` inside a function returning a `TrackedResult` with
-/// the same error type. A `Report` is deliberately not turned into another
-/// tracked error: it becomes, say, an HTTP error at the call site, where the
-/// code and message are chosen. Keeping the error type fixed also lets an async
-/// block's error type be inferred from its first `?`.
-impl<T, E: TrackedError> FromResidual<TrackedResult<Infallible, E>> for TrackedResult<T, E> {
-    #[track_caller]
-    fn from_residual(residual: TrackedResult<Infallible, E>) -> Self {
-        match residual {
-            Err(e) => Err(e.track_hop()),
-        }
-    }
-}
-
-/// `?` on a `TrackedResult` over an error of its own that is a std error, such
-/// as an HTTP layer's typed error, inside a function returning an erris
-/// `Result`: the error becomes a `Report`, as it would through a std `Result`.
+/// `?` on a `TrackedResult` inside a function returning a `TrackedResult` whose
+/// error type can be built from it through `From`, as `?` on a std `Result`
+/// converts. The hop is recorded once, at the `?`, on the converted error:
 ///
-/// It does not overlap the impl above, since a `Report` is not a std error, and
-/// a `?` on a `Report` still infers a `Report` for an async block or closure.
-impl<T, E> FromResidual<TrackedResult<Infallible, E>> for TrackedResult<T>
+/// - the same error type passes through the reflexive `From`, unchanged;
+/// - an error of its own that is a std error, such as an HTTP layer's typed error, becomes a
+///   `Report` inside a function returning an erris `Result`, as it would through a std `Result`;
+/// - one tracked error type becomes another where its author declared the conversion, and no other:
+///   given `From<AccessFailure> for FolderFailure`, an operation returning `FolderFailure` calls an
+///   access check with a plain `?`.
+///
+/// erris declares no `From<Report>` for another error type, so a `Report` becomes, say, an HTTP
+/// error only where the author of that error type wrote the conversion.
+///
+/// Without the `From` impl, the `?` does not compile:
+///
+/// ```compile_fail,E0277
+/// use erris::tracked::{Err, Ok, Result, TrackedError};
+///
+/// struct AccessFailure;
+/// struct FolderFailure;
+///
+/// impl TrackedError for AccessFailure {
+///     fn track_hop(self) -> Self {
+///         self
+///     }
+/// }
+///
+/// impl TrackedError for FolderFailure {
+///     fn track_hop(self) -> Self {
+///         self
+///     }
+/// }
+///
+/// fn require_write() -> Result<(), AccessFailure> {
+///     Err(AccessFailure)
+/// }
+///
+/// fn make_folder() -> Result<(), FolderFailure> {
+///     require_write()?; // no `From<AccessFailure> for FolderFailure`
+///     Ok(())
+/// }
+/// ```
+///
+/// The error type of a closure or an async block is not inferred from a `?`
+/// alone, since any type with a `From` impl would fit: it is named in the
+/// return type, or fixed by how the result is used.
+impl<T, E, F> FromResidual<TrackedResult<Infallible, E>> for TrackedResult<T, F>
 where
-    E: TrackedError + std::error::Error + Send + Sync + 'static,
+    E: TrackedError,
+    F: TrackedError + From<E>,
 {
     #[track_caller]
     fn from_residual(residual: TrackedResult<Infallible, E>) -> Self {
         match residual {
-            Err(e) => Err(Report::from(e).track_hop()),
+            Err(e) => Err(F::from(e).track_hop()),
         }
     }
 }
