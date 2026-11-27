@@ -649,9 +649,11 @@ impl<T, E: TrackedError> Residual<T> for TrackedResult<Infallible, E> {
 /// }
 /// ```
 ///
-/// The error type of a closure or an async block is not inferred from a `?`
-/// alone, since any type with a `From` impl would fit: it is named in the
-/// return type, or fixed by how the result is used.
+/// Neither side's error type is inferred from the other, since any pair with a
+/// `From` impl would fit: a closure or an async block names its error type in
+/// its return type or by how its result is used, and the operand of a `?` names
+/// its own — `Err(B::from(x))?` rather than `Err(x.into())?`, `make::<B>()?`
+/// for a callee generic over its error type.
 impl<T, E, F> FromResidual<TrackedResult<Infallible, E>> for TrackedResult<T, F>
 where
     E: TrackedError,

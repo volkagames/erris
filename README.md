@@ -277,6 +277,8 @@ async fn handler() -> erris::Result<Json<User>, ApiError> {
 | a std API wants `Result` (`try_join_all`, diesel `transaction`, `OnceCell::get_or_try_init`) | it is bounded on std `Result` | `.into_std()` |
 | `erris::Result<T, E>` does not compile | `E` does not implement `TrackedError` | implement it, or `std::result::Result<T, E>` |
 | `E0283` type annotations needed on the `Ok(..)` of a closure or an async block | its error type has no hint but a `?`, which any type with a `From` impl would fit | name it: `erris::Result::<_>::Ok(..)` for a `Report`, or a return type on the closure |
+| `E0283` type annotations needed on `Err(x.into())?` | the residual's error type was taken from the function's return type, and now any type the return type has a `From` for would fit | `Err(B::from(x))?`, or `return Err(x.into())` |
+| `E0283` type annotations needed on `make()?`, where `make` is generic over its error type | the same: `make`'s error type was taken from the caller's return type | a turbofish: `make::<B>()?` |
 
 ### Libraries
 
@@ -317,10 +319,23 @@ Full API documentation: [docs.rs/erris](https://docs.rs/erris).
   `?` on an `erris::Result<T, A>` compiles in a function returning
   `erris::Result<U, B>` wherever `B: From<A>`, and records one hop at the `?`.
   Same-type `?` and a std error into a `Report` behave as before.
-- **`tracked`: a closure or an async block no longer infers its error type from
-  a `?` alone.** One that ends in `Ok(..)` with nothing else naming the error
-  type is `E0283`; name it — `erris::Result::<_>::Ok(..)` for a `Report`, or a
-  return type on the closure.
+- **`tracked`: `?` may turn a `Report` into a tracked error type.** 3.4 never
+  did; now it does wherever the type implements `From<Report>`. For the author
+  of such a type, that impl is a choice: with it, any `?` on an
+  `erris::Result<T>` in a function returning your type converts silently,
+  with whatever code and message your `From` picks; without it, every
+  conversion stays explicit at the call site, as before.
+- **`tracked`: the error type of a `?`'s operand is no longer taken from the
+  function's return type.** Any type the return type has a `From` for would
+  fit, so where nothing else names it the `?` is `E0283`:
+  - a closure or an async block that ends in `Ok(..)` with nothing else naming
+    the error type: write `erris::Result::<_>::Ok(..)` for a `Report`, or give
+    the closure a return type;
+  - `Err(x.into())?` in a function returning `erris::Result<T, B>`: write
+    `Err(B::from(x))?`, or `return Err(x.into())`;
+  - `make()?`, where `make` is generic over its error type
+    (`fn make<E: TrackedError + From<Code>>() -> erris::Result<(), E>`): write
+    `make::<B>()?`.
 
 ## Upgrading from 3.3
 

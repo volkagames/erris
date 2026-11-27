@@ -132,6 +132,47 @@ fn the_same_error_type_passes_through_unchanged() {
     assert_eq!(e.lines, [ACCESS_LEAF, FOLDER_HOP, HOP]);
 }
 
+/// A tracked error that records no hop and is no std error: only the error it
+/// is converted into can record the hop of a `?`.
+#[derive(Debug)]
+struct Silent {
+    line: u32,
+}
+
+impl TrackedError for Silent {
+    fn track_hop(self) -> Self {
+        self
+    }
+}
+
+impl From<Silent> for FolderError {
+    fn from(e: Silent) -> Self {
+        FolderError {
+            message: "silent",
+            lines: vec![e.line],
+            through: vec!["Silent", "FolderError"],
+        }
+    }
+}
+
+#[test]
+fn the_hop_is_recorded_after_the_conversion() {
+    const RAISED: u32 = line!() + 2;
+    fn silent() -> Result<u32, Silent> {
+        Err(Silent { line: line!() })
+    }
+    const HOP: u32 = line!() + 2;
+    fn hop() -> Result<u32, FolderError> {
+        let n = silent()?;
+        Ok(n)
+    }
+
+    let e = hop().unwrap_err();
+    assert_eq!(e.through, ["Silent", "FolderError"]);
+    // Recorded on the source, the hop would be lost to the silent `track_hop`.
+    assert_eq!(e.lines, [RAISED, HOP]);
+}
+
 /// A tracked error that is a std error becomes a `Report` at the `?`, located
 /// there once, as before conversions between tracked errors.
 #[derive(Debug)]
