@@ -457,3 +457,50 @@ mod groups {
         assert_eq!(hop_lines(&error), [STEP, EDGE]);
     }
 }
+
+/// Code generic over the error type: `E: PassOn<E>` gives a `?` into its own
+/// type, for a `Report` and a typed std error alike, with the hop recorded.
+mod generic {
+    use super::*;
+    use erris::tracked::PassOn;
+
+    const PASS_HOP: u32 = line!() + 2;
+    fn pass_on<T, E: PassOn<E>>(r: Result<T, E>) -> Result<T, E> {
+        let t = r?;
+        Ok(t)
+    }
+
+    #[test]
+    fn a_report_passes_through_generic_code() {
+        let report = pass_on::<u32, Report>(Err(erris::report!("gone"))).unwrap_err();
+        let lines: Vec<u32> = report
+            .chain()
+            .filter_map(|link| link.location())
+            .map(|location| location.line())
+            .collect();
+        assert!(lines.contains(&PASS_HOP), "{lines:?}");
+    }
+
+    #[test]
+    fn a_typed_error_passes_through_generic_code() {
+        let e = pass_on(require_write()).unwrap_err();
+        assert_eq!(e.lines, [ACCESS_LEAF, PASS_HOP]);
+        assert_eq!(pass_on(Result::<u32, AccessError>::Ok(3)).ok(), Some(3));
+    }
+
+    const INTO_HOP: u32 = line!() + 2;
+    fn into<T, E: PassOn<E> + PassOn<F>, F: TrackedError>(r: Result<T, E>) -> Result<T, F> {
+        let t = r?;
+        Ok(t)
+    }
+
+    #[test]
+    fn generic_code_converts_where_it_states_the_target() {
+        let e: FolderError = into(require_write()).unwrap_err();
+        assert_eq!(e.through, ["AccessError", "FolderError"]);
+        assert_eq!(e.lines, [ACCESS_LEAF, INTO_HOP]);
+
+        let report: Report = into(require_write()).unwrap_err();
+        assert_eq!(report.to_string(), "forbidden");
+    }
+}

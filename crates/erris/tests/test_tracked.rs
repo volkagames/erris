@@ -74,26 +74,29 @@ fn std_result_with_a_report_is_tracked() {
     assert_eq!(lines(&report), [HOP, STD_LEAF]);
 }
 
-#[derive(Debug)]
-struct AppError(Report);
-
-impl From<Report> for AppError {
-    fn from(report: Report) -> Self {
-        AppError(report)
-    }
-}
-
 #[test]
 fn boundary_into_a_std_result_tracks() {
-    // The shape of a handler whose signature a foreign trait dictates.
+    // The shape of a function whose signature a foreign trait dictates.
     const HANDLER: u32 = line!() + 2;
-    fn handler() -> StdResult<u32, AppError> {
+    fn handler() -> StdResult<u32, Report> {
         let n = mid()?;
         StdResult::Ok(n)
     }
 
-    let AppError(report) = handler().expect_err("an error");
+    let report = handler().expect_err("an error");
     assert_eq!(lines(&report), [HANDLER, MID, LEAF]);
+}
+
+#[test]
+fn boundary_into_a_boxed_std_error() {
+    // A report leaves erris as a boxed std error, through erris's own `From`.
+    fn handler() -> StdResult<u32, Box<dyn std::error::Error + Send + Sync>> {
+        let n = mid()?;
+        StdResult::Ok(n)
+    }
+
+    let boxed = handler().expect_err("an error");
+    assert_eq!(boxed.to_string(), "boom");
 }
 
 /// With `keep-duplicate-location` a frame that differs from the next one by
