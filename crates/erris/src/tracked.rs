@@ -697,7 +697,8 @@ where
 /// use erris::tracked::{Ok, PassOn, Result};
 ///
 /// fn retry<T, E: PassOn<E>>(mut f: impl FnMut() -> Result<T, E>) -> Result<T, E> {
-///     if let Ok(t) = f() {
+///     let first = f();
+///     if let Ok(t) = first {
 ///         return Ok(t);
 ///     }
 ///     let t = f()?;

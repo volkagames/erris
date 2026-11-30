@@ -520,7 +520,8 @@ fn a_borrowed_report_passes_a_question_mark() {
 
     let mut found = ok(4);
     assert_eq!(shared(&found).ok(), Some(&4));
-    if let Ok(n) = exclusive(&mut found) {
+    let view = exclusive(&mut found);
+    if let Ok(n) = view {
         *n += 1;
     }
     assert_eq!(found.ok(), Some(5));
