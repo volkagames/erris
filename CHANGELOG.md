@@ -2,7 +2,7 @@
 
 Notable changes to `erris`. Versions follow [Semantic Versioning](https://semver.org).
 
-## [4.2.0] — unreleased
+## [4.2.0] — 2026-12-03
 
 ### Added
 
