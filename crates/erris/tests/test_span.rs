@@ -80,6 +80,27 @@ fn a_link_on_top_keeps_the_span_of_its_cause() {
     });
 }
 
+/// A hop recorded by `track` (every `?` under `tracked`) and a report shared
+/// through an `Arc` keep the span the report was raised in, not the span of the
+/// caller that passed it on. Mutation: the `Report` or the `ArcReport` arm of
+/// `ReportType::span` answering `None`.
+#[test]
+fn a_tracked_or_shared_report_keeps_its_span() {
+    let out = Captured::default();
+    tracing::subscriber::with_default(subscriber(&out), || {
+        let raising = tracing::info_span!("raising");
+        let raised = raising.in_scope(|| report!("disk"));
+        let shared = raising.in_scope(|| Arc::new(report!("disk")));
+
+        let passing = tracing::info_span!("passing");
+        let tracked = passing.in_scope(|| raised.track());
+        let unshared = passing.in_scope(|| Report::from_arc_report(shared));
+
+        assert_eq!(tracked.span().id(), raising.id());
+        assert_eq!(unshared.span().id(), raising.id());
+    });
+}
+
 /// A report raised with no span entered holds none.
 #[test]
 fn a_report_raised_outside_any_span_holds_none() {
