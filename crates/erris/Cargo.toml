@@ -1,6 +1,6 @@
 [package]
 name = "erris"
-version = "4.0.0"
+version = "4.1.0"
 edition = "2024"
 rust-version = "1.86"
 description = "Errors, explained."
@@ -23,12 +23,7 @@ axum = ["dep:axum-core"]
 # Holds the span each report was raised in, which a logger enters to write the
 # failure with that span's fields. Needs no subscriber layer of its own.
 span = ["dep:tracing"]
-spantrace = [
-    "span",
-    "dep:tracing-error",
-    "dep:tracing-subscriber",
-    "erris-meta/spantrace",
-]
+spantrace = ["span", "dep:tracing-error", "dep:tracing-subscriber", "erris-meta/spantrace"]
 backtrace = []
 keep-duplicate-location = []
 to_json = ["dep:serde_json", "dep:serde", "spantrace"]
