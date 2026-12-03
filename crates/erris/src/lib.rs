@@ -76,8 +76,8 @@
 //! # Features
 //!
 //! - `span`: hold the span each report was raised in ([`Report::span`]), so a logger that writes
-//!   the failure later enters it and the line carries that span's fields; needs no subscriber
-//!   layer.
+//!   the failure later enters it and the line carries that span's fields; [`error!`] … [`trace!`]
+//!   write that line. Needs no subscriber layer.
 //! - `spantrace` (default, implies `span`): capture a `tracing` span trace per report link.
 //! - `to_json` (implies `spantrace`): [`Report::to_json`] and the `tracing_fields` span-field
 //!   layer.
@@ -163,11 +163,17 @@ pub mod tracing_fields;
 // re export
 #[cfg(feature = "backtrace")]
 pub use std::backtrace::Backtrace;
-// The `be` comparison macros record their operands in a span, so they need a
-// path to `tracing` that resolves in the caller's crate.
-#[cfg(feature = "spantrace")]
+// The `be` comparison macros record their operands in a span, and the logging
+// macros write inside a report's span, so they need a path to `tracing` that
+// resolves in the caller's crate.
+#[cfg(feature = "span")]
 #[doc(hidden)]
 pub use tracing as __tracing;
+
+/// Logging a failure inside the span it was raised in: [`error!`], [`warn!`], [`info!`],
+/// [`debug!`], [`trace!`].
+#[cfg(feature = "span")]
+mod event;
 #[cfg(feature = "spantrace")]
 pub use tracing_error::SpanTrace;
 

@@ -2,6 +2,20 @@
 
 Notable changes to `erris`. Versions follow [Semantic Versioning](https://semver.org).
 
+## [4.2.0] — unreleased
+
+### Added
+
+- **`erris::error!`, `warn!`, `info!`, `debug!` and `trace!`.** Each writes a
+  failure's log line inside the span the report was raised in, at its level,
+  with `error = ?report` and the caller's own fields and message:
+  `erris::warn!(err, key = %key, "deleting failed")`. The code that logs a
+  failure often runs after that span closed, where a plain `tracing::warn!`
+  loses the span's fields. The event expands at the call site, so its target,
+  file and line are the caller's. The macros sit at the crate root, outside the
+  prelude, so they never collide with `tracing`'s; call them by path. They
+  take any value with a `span()`, a treat `ApiError` included. Feature `span`.
+
 ## [4.1.0] — 2026-12-03
 
 ### Added
