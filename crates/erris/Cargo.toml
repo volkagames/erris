@@ -20,10 +20,13 @@ default = ["spantrace"]
 # With `tracked`: an axum handler can return a `TrackedResult` whose value and
 # error are both responses. Does nothing without `tracked`.
 axum = ["dep:axum-core"]
+# Holds the span each report was raised in, which a logger enters to write the
+# failure with that span's fields. Needs no subscriber layer of its own.
+span = ["dep:tracing"]
 spantrace = [
+    "span",
     "dep:tracing-error",
     "dep:tracing-subscriber",
-    "dep:tracing",
     "erris-meta/spantrace",
 ]
 backtrace = []

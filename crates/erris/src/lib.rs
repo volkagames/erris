@@ -75,7 +75,10 @@
 //!
 //! # Features
 //!
-//! - `spantrace` (default): capture a `tracing` span trace per report link.
+//! - `span`: hold the span each report was raised in ([`Report::span`]), so a logger that writes
+//!   the failure later enters it and the line carries that span's fields; needs no subscriber
+//!   layer.
+//! - `spantrace` (default, implies `span`): capture a `tracing` span trace per report link.
 //! - `to_json` (implies `spantrace`): [`Report::to_json`] and the `tracing_fields` span-field
 //!   layer.
 //! - `backtrace`: capture a `std::backtrace::Backtrace`.

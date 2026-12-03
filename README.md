@@ -384,7 +384,8 @@ cargo +nightly check --all-targets --features erris/tracked
 
 | Feature | Default | Implies | What it does |
 |---------|---------|---------|--------------|
-| `spantrace` | yes | | capture a `tracing` span trace per report link |
+| `span` | | | hold the span each report was raised in (`Report::span`), so a logger that writes the failure later enters it and the line carries that span's fields; needs no subscriber layer |
+| `spantrace` | yes | `span` | capture a `tracing` span trace per report link |
 | `to_json` | | `spantrace` | `Report::to_json` plus the `tracing_fields` span-field layer |
 | `backtrace` | | | capture a `std::backtrace::Backtrace` |
 | `serde_json_value` | | `to_json` | inject a pre-serialised `serde_json::Value` into span fields via `JsonVisitor::record_json` |

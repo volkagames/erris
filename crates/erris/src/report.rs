@@ -23,6 +23,10 @@ pub struct ReportTrack {
     /// created.
     #[cfg(feature = "spantrace")]
     pub(crate) span_id: Option<span::Id>,
+    /// The span the error was raised in, held open for as long as the report
+    /// lives, so a logger can enter it after the code that opened it returned.
+    #[cfg(feature = "span")]
+    pub(crate) span: tracing::Span,
     #[cfg(feature = "backtrace")]
     pub(crate) backtrace: Option<crate::Backtrace>,
 }
@@ -52,6 +56,20 @@ impl ReportType {
             // unreachable here.
             ReportType::Error(_inner) => None,
             ReportType::Wrapper(cause, _message) => Some(cause.spantrace()),
+        }
+    }
+
+    #[cfg(feature = "span")]
+    pub fn span(&self) -> Option<&tracing::Span> {
+        match self {
+            ReportType::Transparent => None,
+            ReportType::Message(_) => None,
+            ReportType::Report(inner) => Some(inner.span()),
+            ReportType::ArcReport(inner) => Some(inner.span()),
+            // As with the span trace: a foreign error carries no span erris can
+            // read; the wrapping link holds the one it was raised in.
+            ReportType::Error(_inner) => None,
+            ReportType::Wrapper(cause, _message) => Some(cause.span()),
         }
     }
 
@@ -91,6 +109,9 @@ macro_rules! new_track {
             #[cfg(feature = "spantrace")]
             span_id: dispatcher::get_default(|dispatcher| dispatcher.current_span().id().cloned()),
 
+            #[cfg(feature = "span")]
+            span: tracing::Span::current(),
+
             #[cfg(feature = "backtrace")]
             backtrace: Some($crate::Backtrace::force_capture()),
         }
@@ -106,6 +127,13 @@ macro_rules! new_track {
             },
             #[cfg(feature = "spantrace")]
             span_id: dispatcher::get_default(|dispatcher| dispatcher.current_span().id().cloned()),
+            // A link put on top keeps the span its cause was raised in, as the
+            // span trace above does: context added later is not where it failed.
+            #[cfg(feature = "span")]
+            span: match $inner.span() {
+                Some(v) => v.clone(),
+                None => tracing::Span::current(),
+            },
 
             #[cfg(feature = "backtrace")]
             backtrace: match $inner.backtrace().is_some() {
@@ -266,6 +294,17 @@ impl ReportError {
     #[cfg(feature = "spantrace")]
     pub fn span_id(&self) -> Option<span::Id> {
         self.track.span_id.clone()
+    }
+
+    /// The span this report was raised in: for a link put on top of another
+    /// report, the span its cause was raised in. It stays open while the report
+    /// lives, so a logger that writes the failure later can enter it
+    /// (`report.span().in_scope(|| tracing::error!(..))`) and the line carries
+    /// that span's fields. [`Span::none`](tracing::Span::none) when no span was
+    /// entered.
+    #[cfg(feature = "span")]
+    pub fn span(&self) -> &tracing::Span {
+        &self.track.span
     }
 
     #[cfg(feature = "backtrace")]

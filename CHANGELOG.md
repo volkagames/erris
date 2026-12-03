@@ -2,6 +2,19 @@
 
 Notable changes to `erris`. Versions follow [Semantic Versioning](https://semver.org).
 
+## [4.1.0] — unreleased
+
+### Added
+
+- **`Report::span()` and the `span` feature.** A report holds the span it was
+  raised in, and keeps it open while the report lives. A link put on top keeps
+  its cause's span, as the span trace does. The code that logs a failure, often
+  after the span that raised it has closed, enters it
+  (`report.span().in_scope(|| tracing::error!(..))`), and the line carries that
+  span's fields as fields, not as text. A span trace can only be printed. The
+  feature needs no subscriber layer; `spantrace` turns it on, so the default
+  build has it.
+
 ## [4.0.0] — unreleased
 
 All changes are in the nightly `tracked` feature. Code that does not enable it
