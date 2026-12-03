@@ -105,8 +105,8 @@ fn each_macro_writes_at_its_level() {
     }
 }
 
-/// Written inside the very span the report was raised in, the line names that span once. Mutation:
-/// the span entered a second time on top of itself.
+/// Written inside the very span the report was raised in, the line names that span once: the doc's
+/// claim that entering a span already current changes nothing, which `tracing` holds and this pins.
 #[test]
 fn a_line_written_inside_its_own_span_names_it_once() {
     let out = Captured::default();
@@ -119,4 +119,24 @@ fn a_line_written_inside_its_own_span_names_it_once() {
     });
     let text = out.text();
     assert_eq!(text.matches("reading{").count(), 1, "{text}");
+}
+
+/// The shape callers write: the error as `inspect_err` lends it (`&Report`, the macro then holding
+/// `&&Report`), with nothing after it, written inside the raising span. Mutations: the arm without
+/// fields or message removed (no longer compiles); the span not entered for a borrowed report.
+#[test]
+fn a_borrowed_report_alone_is_logged_in_its_span() {
+    let out = Captured::default();
+    tracing::subscriber::with_default(subscriber(&out), || {
+        let failed: Result<(), Report> = {
+            let span = tracing::info_span!("sending", target_id = 7);
+            span.in_scope(|| Err(erris::report!("no route")))
+        };
+        let _ = failed.as_ref().inspect_err(|err| erris::warn!(err));
+    });
+    let text = out.text();
+    assert!(
+        text.contains("sending{target_id=7}") && text.contains("error=no route"),
+        "{text}"
+    );
 }

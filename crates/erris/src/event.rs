@@ -2,7 +2,7 @@
 //!
 //! A report (and any error type with the same `span()`, such as treat's `ApiError`) holds the span
 //! that was current where it was raised. The code that logs it often runs after that span closed: a
-//! background task's tail, a loop's caller, a `inspect_err` at the edge. A plain
+//! background task's tail, a loop's caller, an `inspect_err` at the edge. A plain
 //! `tracing::warn!(error = ?err, ..)` there writes the line in whatever span is current, and the
 //! fields of the span the failure came from (which key, which drive, which user) are lost.
 //!
@@ -19,6 +19,10 @@
 #[doc(hidden)]
 #[macro_export]
 macro_rules! __event_in_span {
+    ($level:expr, $error:expr $(,)?) => {{
+        let error = &$error;
+        error.span().in_scope(|| $crate::__tracing::event!($level, error = ?error))
+    }};
     ($level:expr, $error:expr, $($rest:tt)+) => {{
         let error = &$error;
         error.span().in_scope(|| $crate::__tracing::event!($level, error = ?error, $($rest)+))
@@ -30,7 +34,9 @@ macro_rules! __event_in_span {
 ///
 /// The event carries `error = ?err`, then the fields and message given, as `tracing::error!` takes
 /// them; `error` is any value with a `span() -> &tracing::Span`, such as a
-/// [`Report`](crate::Report). Do not name a field `error`.
+/// [`Report`](crate::Report). Do not name a field `error`. After the error come fields and a
+/// message, or nothing; `tracing`'s `target:`, `parent:` and `name:` forms are not taken, since the
+/// event's place is the caller's.
 ///
 /// ```
 /// let failed = erris::report!("the disk is gone");
@@ -38,39 +44,39 @@ macro_rules! __event_in_span {
 /// ```
 #[macro_export]
 macro_rules! error {
-    ($error:expr, $($rest:tt)+) => {
-        $crate::__event_in_span!($crate::__tracing::Level::ERROR, $error, $($rest)+)
+    ($($args:tt)+) => {
+        $crate::__event_in_span!($crate::__tracing::Level::ERROR, $($args)+)
     };
 }
 
 /// Logs `error` at `WARN` inside the span it was raised in; see [`error!`].
 #[macro_export]
 macro_rules! warn {
-    ($error:expr, $($rest:tt)+) => {
-        $crate::__event_in_span!($crate::__tracing::Level::WARN, $error, $($rest)+)
+    ($($args:tt)+) => {
+        $crate::__event_in_span!($crate::__tracing::Level::WARN, $($args)+)
     };
 }
 
 /// Logs `error` at `INFO` inside the span it was raised in; see [`error!`].
 #[macro_export]
 macro_rules! info {
-    ($error:expr, $($rest:tt)+) => {
-        $crate::__event_in_span!($crate::__tracing::Level::INFO, $error, $($rest)+)
+    ($($args:tt)+) => {
+        $crate::__event_in_span!($crate::__tracing::Level::INFO, $($args)+)
     };
 }
 
 /// Logs `error` at `DEBUG` inside the span it was raised in; see [`error!`].
 #[macro_export]
 macro_rules! debug {
-    ($error:expr, $($rest:tt)+) => {
-        $crate::__event_in_span!($crate::__tracing::Level::DEBUG, $error, $($rest)+)
+    ($($args:tt)+) => {
+        $crate::__event_in_span!($crate::__tracing::Level::DEBUG, $($args)+)
     };
 }
 
 /// Logs `error` at `TRACE` inside the span it was raised in; see [`error!`].
 #[macro_export]
 macro_rules! trace {
-    ($error:expr, $($rest:tt)+) => {
-        $crate::__event_in_span!($crate::__tracing::Level::TRACE, $error, $($rest)+)
+    ($($args:tt)+) => {
+        $crate::__event_in_span!($crate::__tracing::Level::TRACE, $($args)+)
     };
 }

@@ -76,8 +76,8 @@
 //! # Features
 //!
 //! - `span`: hold the span each report was raised in ([`Report::span`]), so a logger that writes
-//!   the failure later enters it and the line carries that span's fields; [`error!`] … [`trace!`]
-//!   write that line. Needs no subscriber layer.
+//!   the failure later enters it and the line carries that span's fields; `erris::error!` …
+//!   `erris::trace!` write that line. Needs no subscriber layer.
 //! - `spantrace` (default, implies `span`): capture a `tracing` span trace per report link.
 //! - `to_json` (implies `spantrace`): [`Report::to_json`] and the `tracing_fields` span-field
 //!   layer.

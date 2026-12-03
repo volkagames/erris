@@ -15,6 +15,9 @@ Notable changes to `erris`. Versions follow [Semantic Versioning](https://semver
   file and line are the caller's. The macros sit at the crate root, outside the
   prelude, so they never collide with `tracing`'s; call them by path. They
   take any value with a `span()`, a treat `ApiError` included. Feature `span`.
+  A crate that globs the whole of erris (`use erris::*`) next to tracing's
+  macros (`use tracing::*`, `#[macro_use] extern crate tracing`) now finds
+  `warn!` and its siblings ambiguous; name one of them by path.
 
 ## [4.1.0] — 2026-12-03
 
