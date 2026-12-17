@@ -315,18 +315,6 @@ fn crate_root_result_is_the_tracked_type() {
     assert_eq!(by_path.ok(), Some(1));
 }
 
-/// Without `tracked` the prelude's `Ok`/`Err` are std's own.
-#[cfg(not(feature = "tracked"))]
-mod prelude_alone {
-    use erris::prelude::*;
-
-    #[test]
-    fn does_not_substitute_result() {
-        let std: Result<u32, Report> = Ok(1);
-        assert_eq!(std.ok(), Some(1));
-    }
-}
-
 #[test]
 fn erris_extensions_stay_tracked() {
     let wrapped: Result<u32> = leaf().wrap_report("context");

@@ -182,7 +182,9 @@ pub mod prelude {
     // reads the same in both modes: std's variants by default, the tracking ones
     // with `tracked` (a glob import outranks the std prelude). `Result` is not:
     // a bare `Result<T, E>` keeps meaning std's, an erris result is spelled
-    // `erris::Result<T>`.
+    // `erris::Result<T>`. std's variants come under the short names
+    // `StdOk`/`StdErr` too, in both modes: a module that builds both kinds
+    // spells the std ones without a full path.
     // `.transpose()` on an `Option<TrackedResult>`, like std's on an
     // `Option<Result>`.
     #[cfg(feature = "tracked")]
@@ -200,6 +202,7 @@ pub mod prelude {
     };
     #[cfg(not(feature = "tracked"))]
     pub use std::result::Result::{Err, Ok};
+    pub use std::result::Result::{Err as StdErr, Ok as StdOk};
 }
 
 /// Build a [`Report`] from a message, a format string, an error value, or

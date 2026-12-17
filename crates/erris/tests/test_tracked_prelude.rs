@@ -42,9 +42,21 @@ fn prelude_names_are_the_tracked_ones() {
 #[test]
 fn bare_result_stays_std() {
     // Only `Ok`/`Err` come from the prelude; a std result is still written
-    // `Result<T, E>`, with its variants spelled out.
+    // `Result<T, E>`, with its variants spelled out or under their short
+    // names `StdOk`/`StdErr`.
     let std: Result<u32, String> = std::result::Result::Ok(1);
     assert_eq!(std.ok(), Some(1));
+}
+
+#[test]
+fn std_variants_come_under_short_names() {
+    // `StdOk`/`StdErr`: std's variants under short names, so a std result in
+    // this module needs no full path beside the tracking `Ok`/`Err`.
+    let ok: Result<u32, String> = StdOk(1);
+    assert_eq!(ok.ok(), Some(1));
+
+    let failed: Result<u32, String> = StdErr("boom".to_owned());
+    assert_eq!(failed.err().expect("an error"), "boom");
 }
 
 #[test]

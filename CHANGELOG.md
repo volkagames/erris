@@ -2,6 +2,23 @@
 
 Notable changes to `erris`. Versions follow [Semantic Versioning](https://semver.org).
 
+## [4.3.0] — unreleased
+
+### Added
+
+- **`StdOk` and `StdErr` in the prelude, in both modes.** std `Result`'s
+  variants under short names, for a module that globs the prelude and also
+  builds std results — a `fmt::Display` impl, a serde impl: `StdOk(())` where
+  `std::result::Result::Ok(())` was written. The names exist with and without
+  `tracked`, so that source reads the same in both modes.
+
+### Documentation
+
+- **README, "Tracked results (nightly)":** the design runs ahead of the
+  language and the language moves the same way — the 2026 goals stabilize
+  `Try` (rust-lang/goals#654) with this very pattern as their motivating
+  example; the nightly gate is a feature gate, not a design bet.
+
 ## [4.2.0] — 2026-12-03
 
 ### Added

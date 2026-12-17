@@ -202,9 +202,20 @@ Before turning it on:
   Enable it in an application, never in a library.
 - **`Ok` and `Err` come from the prelude.** A module that globs `erris::prelude`
   gets the tracking `Ok`/`Err` with `tracked` and std's without it. A bare
-  `Result<T, E>` stays std's; an erris result is `erris::Result<T>`.
+  `Result<T, E>` stays std's; an erris result is `erris::Result<T>`. std's
+  variants come under the short names `StdOk`/`StdErr`, in both modes, so a
+  module that builds both kinds spells the std ones without a full path.
 - **`erris::Result<T, E>` needs a tracking `E`.** An error type that does not
   implement `TrackedError` is a compile error with a hint.
+
+erris is ahead of the language here, and the language is moving the same way:
+the 2026 Rust project goals include stabilizing the `Try` trait
+(rust-lang/goals#654, tracking issue rust-lang/rust#84277), and the goal's
+motivating example is exactly this pattern — a custom result type whose
+`#[track_caller]` `FromResidual` records a location on every `?` hop, std
+`Result` hops included. The nightly gate is a feature gate, not a design bet:
+when `Try` reaches stable, `tracked` follows — [TODO.md](TODO.md) carries the
+watch.
 
 ### Other error types
 
@@ -355,7 +366,7 @@ fn retry<T, E: PassOn<E>>(mut f: impl FnMut() -> erris::Result<T, E>) -> erris::
 | Error | Cause | Fix |
 |-------|-------|-----|
 | `E0308` expected `Result`, found `TrackedResult` (or back) inside a derive's expansion | a derive emits bare `Ok`/`Err` (`strum::EnumString`, `enum_dispatch`, …) in a module that globs the prelude | move the type to a module without the glob and re-export it |
-| `E0308` in a `fmt::Display`, `FromStr`, serde or framework impl | std result in a module that globs the prelude | `std::result::Result::Ok(..)` / `Err(..)` |
+| `E0308` in a `fmt::Display`, `FromStr`, serde or framework impl | std result in a module that globs the prelude | `StdOk(..)` / `StdErr(..)`, or `std::result::Result::Ok(..)` / `Err(..)` |
 | `E0599` no method `transpose` on `Option<TrackedResult<_>>` | the glob is missing | `use erris::prelude::*;` (brings `OptionTranspose`) |
 | a std API wants `Result` (`try_join_all`, diesel `transaction`, `OnceCell::get_or_try_init`) | it is bounded on std `Result` | `.into_std()` |
 | `erris::Result<T, E>` does not compile | `E` does not implement `TrackedError` | implement it, or `std::result::Result<T, E>` |
