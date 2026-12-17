@@ -56,7 +56,7 @@ fn std_variants_come_under_short_names() {
     assert_eq!(ok.ok(), Some(1));
 
     let failed: Result<u32, String> = StdErr("boom".to_owned());
-    assert_eq!(failed.err().expect("an error"), "boom");
+    assert_eq!(failed, std::result::Result::Err("boom".to_owned()));
 }
 
 #[test]
